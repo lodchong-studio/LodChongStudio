@@ -1,0 +1,30 @@
+{
+  "prompts": [
+    {
+      "id": "views4",
+      "name": "4 views",
+      "text": "shown in an orthographic sheet of four quadrants: front, back, left, right.",
+      "shown": true
+    },
+    {
+      "id": "tpose4",
+      "name": "T 4 views",
+      "text": "standing in a t-pose, shown in an orthographic sheet of four quadrants: front, back, left view, right view.\nAt the top row the arms are spread to the sides.",
+      "shown": true
+    },
+    {
+      "id": "toon",
+      "name": "toon",
+      "text": "a stylized hand-painted cartoon style",
+      "shown": true
+    }
+  ],
+  "offered": [
+    "views4",
+    "tpose4",
+    "toon"
+  ],
+  "placed": [
+    "tpose4"
+  ]
+}

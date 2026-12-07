@@ -1,0 +1,32 @@
+# Personal settings & API keys (NEVER commit)
+code/settings.json
+lodchong-studio-config.ini
+
+# Runtime data & AI weights
+code/venvs/
+code/logs/
+code/tmp/
+models/
+projects/
+exports/
+
+# Large binaries & build artifacts
+tools/python/
+tools/git/
+*.whl
+*.zip
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.ckpt
+*.dds
+*.blend
+*.glb
+*.fbx
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
