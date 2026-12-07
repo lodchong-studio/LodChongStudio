@@ -16,6 +16,7 @@ import { croppedPicture, propPicture } from '../cropped.js';
 import { cancelJob, startJob, updateUi } from '../actions.js';
 import { attempt } from '../ui.js';
 import { progressBar, segmented, spinner } from '../controls.js';
+import { lcParticleLoader } from '../lc_loader.js';
 import { FASTER, fasterOn } from './faster.js';
 import { carryPlan, finishedStage, planCount, planSummary, reaches, rowPlan } from './rules.js';
 
@@ -377,11 +378,13 @@ export function busyLayer(stage) {
     class: 'btn ghost small', title: 'Stop making this',
     onclick: () => job && attempt(() => cancelJob(job)),
   }, icon('stop'), 'Stop');
-  const el = h('div', { class: 'sv-busy', hidden: true }, spinner(), shortcut, text, bar, stop);
+  const loader = lcParticleLoader();
+  const el = h('div', { class: 'sv-busy', hidden: true }, loader.el, shortcut, text, bar, stop);
   el.sync = (box, held = '') => {
     const j = box ? jobFor(stage, box.id) : null;
     const going = !j && box && held ? stageJob(stage) : null;
     el.hidden = !j && !going;
+    loader.setActive(!el.hidden);
     job = j?.job || going;
     if (going) {
       shortcut.hidden = true;

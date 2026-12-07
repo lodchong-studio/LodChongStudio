@@ -100,7 +100,7 @@ def build() -> None:
             count += 1
 
         # Add clean empty folders
-        for empty_dir in ("models", "projects", "exports"):
+        for empty_dir in ("models", "projects", "exports", "code/triflow/checkpoints"):
             zf.writestr(f"{TOP_NAME}/{empty_dir}/.gitkeep", "")
 
     zip_mb = OUT_ZIP.stat().st_size / (1024 * 1024)

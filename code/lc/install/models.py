@@ -1393,6 +1393,7 @@ def link_triflow_checkpoints(log: Log) -> bool:
     again at the next start. Returns False when a file could not be put there.
     """
     ok = True
+    paths.TRIFLOW_CHECKPOINTS.mkdir(parents=True, exist_ok=True)
     for name in TRIFLOW_FILES:
         src, dst = paths.MODELS_TRIFLOW / name, paths.TRIFLOW_CHECKPOINTS / name
         if missing_files(paths.MODELS_TRIFLOW, {name: TRIFLOW_FILES[name]}) or not dst.parent.is_dir():
