@@ -156,6 +156,7 @@ class RetopoRequest(BaseModel):
     quad_ratio: float = Field(0.95, ge=0.0, le=1.0)         # how much of the result pairs up into quads
     qem_threshold: float = Field(12.0, gt=0.0, le=1000.0)   # the largest error the final simplification allows
     seed: int = 0                                    # < 0 = random
+    fill_holes: bool = True                          # close open boundary holes before & after TriFlow (watertight)
     name: str = ""                                   # the file name TriFlow sees (the prop id), for its log
 
 
@@ -487,6 +488,43 @@ def read_mesh(path: Path) -> tuple[Any, Any]:
     return np.asarray(mesh.vertices), np.asarray(mesh.faces)
 
 
+def fill_mesh_holes(vertices: Any, faces: Any) -> tuple[Any, Any, int]:
+    """Close open boundary holes using MeshLib so hidden/occluded surfaces become watertight.
+    Returns (vertices, faces, holes_filled). Falls back cleanly to original mesh on any error."""
+    import numpy as np
+    import trimesh
+
+    if open_edge_count(faces) == 0:
+        return vertices, faces, 0
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lc-fill-"))
+    try:
+        import meshlib.mrmeshpy as mr
+
+        src_obj = tmp_dir / "in.obj"
+        dst_obj = tmp_dir / "out.obj"
+        write_obj(src_obj, vertices, faces)
+        mm = mr.loadMesh(str(src_obj))
+        holes = mm.topology.findHoleRepresentiveEdges()
+        if not holes:
+            return vertices, faces, 0
+        params = mr.FillHoleParams()
+        params.metric = mr.getEdgeLengthFillMetric(mm)
+        for edge in holes:
+            mr.fillHole(mm, edge, params)
+        mr.saveMesh(mm, str(dst_obj))
+        loaded = trimesh.load(str(dst_obj), force="mesh", process=False)
+        if not isinstance(loaded, trimesh.Trimesh) or len(loaded.faces) == 0:
+            return vertices, faces, 0
+        out_v = np.asarray(loaded.vertices, dtype=np.float64)
+        out_f = np.asarray(loaded.faces, dtype=np.int64)
+        return out_v, out_f, len(holes)
+    except Exception as exc:
+        print(f"[lc] fill_mesh_holes skipped ({type(exc).__name__}: {exc})", flush=True)
+        return vertices, faces, 0
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def write_obj(path: Path, vertices: Any, faces: Any) -> None:
     """Positions and triangles only, written through a temporary file (any letters in the path)."""
     import numpy as np
@@ -536,6 +574,10 @@ class TriFlow:
         reads_before = self.weights.reads
         progress.step("read")
         vertices, faces = read_mesh(Path(req.mesh_path))
+        holes_filled = 0
+        if req.fill_holes and open_edge_count(faces) > 0:
+            vertices, faces, filled_in = fill_mesh_holes(vertices, faces)
+            holes_filled += filled_in
         lo, hi = vertices.min(axis=0), vertices.max(axis=0)
         centre, scale = grid_frame(tuple(lo), tuple(hi))
         name = safe_name(req.name or Path(req.mesh_path).parent.parent.name)
@@ -569,6 +611,9 @@ class TriFlow:
         # back from TriFlow's grid to the model's own frame
         out_vertices = (np.asarray(made.vertices, dtype=np.float64) - GRID / 2) / scale + np.asarray(centre)
         out_faces = np.asarray(made.faces, dtype=np.int64)
+        if req.fill_holes and open_edge_count(out_faces) > 0:
+            out_vertices, out_faces, filled_out = fill_mesh_holes(out_vertices, out_faces)
+            holes_filled += filled_out
         mesh = trimesh.Trimesh(vertices=out_vertices, faces=out_faces, process=False)
         extent = float((hi - lo).max()) or 1.0
         frame_error = float(max(np.abs(mesh.bounds[0] - lo).max(), np.abs(mesh.bounds[1] - hi).max())) / extent
@@ -599,6 +644,7 @@ class TriFlow:
             "target_faces": req.faces,
             "input_faces": int(len(faces)),
             "watertight": watertight,
+            "holes_filled": holes_filled,
             "winding_consistent": winding_ok,
             "outward": outward,
             "weights_from_disk": self.weights.reads - reads_before,

@@ -17,6 +17,7 @@ them a role and import again).
 
 from __future__ import annotations
 
+import hashlib
 import io
 import time
 from collections.abc import Callable, Mapping
@@ -26,6 +27,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from instant_meshes_brush import materials as imb_materials
+from instant_meshes_brush import texroles
 from instant_meshes_brush.assets import AssetError, SourceMesh, load_source
 from instant_meshes_brush.materials import ImageError, MaterialSpec, TexRef
 
@@ -37,6 +40,97 @@ PNG_COMPRESS_LEVEL = 6
 GENERATOR = "LodChong Studio import"
 # The fields of each detected map the hub shows (and takes corrections for, by key).
 _GUESS_FIELDS = ("key", "file", "role", "label", "confidence", "y_convention", "y_confident", "evidence")
+_IMAGE_SUFFIXES = frozenset({
+    ".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".webp", ".dds", ".psd", ".exr",
+})
+
+
+def _attach_sibling_textures(
+    source: SourceMesh,
+    src: Path,
+    overrides: Mapping[str, Mapping[str, Any]],
+    warnings: list[str],
+) -> None:
+    """When a single-material model (e.g. a bare FBX/OBJ exported without embedded texture links)
+    has no bound maps, discover image files uploaded alongside it and classify them automatically."""
+    if len(source.materials) != 1 or source.materials[0].refs:
+        return
+    folder = src.parent
+    if not folder.is_dir():
+        return
+    candidates = sorted(
+        p for p in folder.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in _IMAGE_SUFFIXES
+        and not p.name.startswith(".")
+        and p.name != src.name
+    )
+    if not candidates:
+        return
+
+    spec = source.materials[0]
+    fmt = src.suffix.lstrip(".").lower()
+    cache = imb_materials._PixelCache()
+    seen_digests: set[str] = set()
+    taken_keys: set[str] = set()
+    refs: list[TexRef] = []
+
+    for img_path in candidates:
+        try:
+            if img_path.stat().st_size > imb_materials.MAX_IMAGE_BYTES:
+                warnings.append(f"{spec.name}: {img_path.name} is too large and was skipped.")
+                continue
+            data = img_path.read_bytes()
+        except OSError as exc:
+            warnings.append(f"{spec.name}: {img_path.name} could not be read ({exc}).")
+            continue
+        digest = hashlib.sha1(data).hexdigest()
+        if digest in seen_digests:
+            continue
+        seen_digests.add(digest)
+        try:
+            pixels = cache.pixels(digest, data)
+        except ImageError as exc:
+            warnings.append(f"{spec.name}: {img_path.name} was skipped: {exc}")
+            continue
+        guess = texroles.classify(pixels, img_path.name, [], fmt, "")
+        key = imb_materials._unique_key("0", img_path.name, taken_keys)
+        if key in overrides:
+            try:
+                guess = imb_materials._override(guess, overrides[key], pixels)
+            except ValueError as exc:
+                warnings.append(f"{spec.name}: the correction for {img_path.name} was ignored: {exc}")
+        refs.append(
+            TexRef(
+                name=img_path.name,
+                data=data,
+                slots=[],
+                guess=guess,
+                key=key,
+                _cache=cache,
+            )
+        )
+
+    if not refs:
+        return
+
+    spec.refs = refs
+    textured = spec.sources
+    if "basecolor" in textured:
+        spec.base_color_factor = (1.0, 1.0, 1.0, 1.0 if "opacity" in textured else spec.base_color_factor[3])
+    elif "opacity" in textured:
+        spec.base_color_factor = (*spec.base_color_factor[:3], 1.0)
+    if "metallic" in textured:
+        spec.metallic = 1.0
+    if "roughness" in textured:
+        spec.roughness = 1.0
+    if "emissive" in textured:
+        spec.emissive = (1.0, 1.0, 1.0)
+    if "opacity" in textured:
+        opacity = textured["opacity"]
+        cutout = imb_materials._cutout(opacity, opacity.guess.channels["opacity"])
+        spec.alpha_mode = "MASK" if cutout else "BLEND"
+        spec.double_sided = True
 
 
 def _encode(image: np.ndarray, *, jpeg: bool) -> bytes:
@@ -149,8 +243,9 @@ def import_model(src: str | Path, dst: str | Path, overrides: Mapping[str, Mappi
         source = load_source(src, dict(overrides or {}))
     except AssetError as exc:
         raise BakeError(f"{src.name} could not be read: {exc}.") from exc
-    maps_report = _report(source)
     warnings = list(source.warnings)
+    _attach_sibling_textures(source, src, overrides or {}, warnings)
+    maps_report = _report(source)
 
     primitives: list[glb.Primitive] = []
     materials: list[glb.Material] = []

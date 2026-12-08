@@ -34,11 +34,14 @@ DEFAULTS: tuple[dict[str, Any], ...] = (
     {"id": "tpose4", "name": "T 4 views", "shown": True,
      "text": "standing in a t-pose, shown in an orthographic sheet of four quadrants: front, back, left view, "
              "right view.\nAt the top row the arms are spread to the sides."},
+    {"id": "solid3d", "name": "Solid 3D", "shown": True,
+     "text": "solid closed 3D object with complete base and underside, isolated floating object, no ground plane, "
+             "no cut-off edges, clean silhouette."},
     {"id": "toon", "name": "toon", "shown": True, "text": "a stylized hand-painted cartoon style"},
 )
 # A default that stands right after another one (id -> the other's id) in a library that has both: where it is put
 # when it arrives, and where a library that got it at its end before this rule has it moved to, once.
-AFTER = {"tpose4": "views4"}
+AFTER = {"tpose4": "views4", "solid3d": "tpose4"}
 
 
 def check(entries: Any) -> list[dict[str, Any]]:

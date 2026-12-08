@@ -116,6 +116,34 @@ export function mountHeader(host) {
     });
     links.forEach((link, i) => link.classList.toggle('past', i < at));
   }
+  const gpuDot = h('span', { class: 'gpu-dot' });
+  const gpuName = h('span', { class: 'gpu-name' });
+  const gpuVram = h('span', { class: 'gpu-vram' });
+  const gpuBarFill = h('span', { class: 'gpu-bar-fill' });
+  const gpuPill = h('button', {
+    type: 'button', class: 'header-gpu', hidden: true,
+    onclick: () => openSettings('diagnostics'),
+  }, gpuDot, gpuName, h('span', { class: 'gpu-sep' }, '·'), gpuVram, h('span', { class: 'gpu-bar' }, gpuBarFill));
+
+  const syncGpu = () => {
+    const gpu = store.status?.gpu;
+    if (!gpu?.vram_total_mb) {
+      gpuPill.hidden = true;
+      return;
+    }
+    const totalGb = gpu.vram_total_mb / 1024;
+    const usedGb = (gpu.vram_used_mb || 0) / 1024;
+    const freeGb = Math.max(0, totalGb - usedGb);
+    const pct = Math.min(100, Math.max(0, Math.round((usedGb / totalGb) * 100)));
+    const shortName = String(gpu.name || 'GPU').replace(/^NVIDIA\s+GeForce\s+/i, '').replace(/^NVIDIA\s+/i, '');
+    gpuPill.hidden = false;
+    gpuPill.dataset.level = pct >= 90 ? 'high' : pct >= 75 ? 'mid' : 'low';
+    gpuName.textContent = shortName;
+    gpuVram.textContent = `VRAM เหลือ ${freeGb.toFixed(1)} / ${totalGb.toFixed(0)} GB`;
+    gpuBarFill.style.width = `${pct}%`;
+    gpuPill.title = `${gpu.name} · ใช้ไป ${usedGb.toFixed(1)} GB · เหลือ ${freeGb.toFixed(1)} GB จาก ${totalGb.toFixed(1)} GB (คลิกเพื่อดูรายละเอียด)`;
+  };
+
   const discordBtn = h('a', {
     class: 'btn header-discord', href: DISCORD_URL, target: '_blank', rel: 'noopener', draggable: 'false',
     title: 'เข้าร่วม Discord ของ LodChong Studio',
@@ -125,6 +153,21 @@ export function mountHeader(host) {
     title: 'สนับสนุนค่าเปียกแมวและค่าพัฒนา LodChong Studio',
     onclick: openSupportModal,
   }, '🐱 ช่วยค่าเปียกแมว');
+  const quitBtn = h('button', {
+    type: 'button', class: 'btn header-quit',
+    title: 'ปิด LodChong Studio และหยุดการทำงานของ AI เพื่อคืนแรม/การ์ดจอ',
+    onclick: async () => {
+      quitBtn.disabled = true;
+      try {
+        await api('POST', '/api/shutdown');
+      } catch {}
+      document.body.replaceChildren(h('div', { class: 'lc-stopped-screen' },
+        h('img', { src: '/static/img/logo.png', alt: '', width: 64, height: 64 }),
+        h('h2', null, 'ปิด LodChong Studio เรียบร้อยแล้ว'),
+        h('p', null, 'หยุดการทำงานของ AI และคืนหน่วยความจำเรียบร้อย คุณสามารถปิดหน้าต่างเบราว์เซอร์นี้ได้เลย'),
+      ));
+    },
+  }, '⏻ ปิดแอป');
   host.append(
     h('div', { class: 'brand' },
       h('img', { src: '/static/img/logo.png', alt: '', width: 26, height: 26 }),
@@ -132,10 +175,12 @@ export function mountHeader(host) {
     menuWrap,
     trail,
     h('div', { class: 'spacer' }),
+    gpuPill,
     installSlot,
     discordBtn,
     catBtn,
-    gear);
+    gear,
+    quitBtn);
   mountInstallCard(installSlot);
 
   function render() {
@@ -218,6 +263,8 @@ export function mountHeader(host) {
   on('status', () => {
     host.classList.toggle('offline', !store.connected);
     syncGear();
+    syncGpu();
   });
+  syncGpu();
   render();
 }

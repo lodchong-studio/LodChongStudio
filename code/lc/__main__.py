@@ -97,6 +97,23 @@ def _is_lc_hub(port: int) -> bool:
         return False
 
 
+def _stop_running_hub(port: int, timeout: float = 8.0) -> bool:
+    """Ask a running LodChong Studio hub on `port` to shut down gracefully and wait until the port is free."""
+    import time
+    url = f"http://127.0.0.1:{port}/api/shutdown"
+    try:
+        httpx.post(url, headers={"Origin": f"http://127.0.0.1:{port}"}, timeout=3.0, trust_env=False)
+    except httpx.HTTPError:
+        return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if port_is_free(port):
+            time.sleep(0.25)
+            return True
+        time.sleep(0.15)
+    return port_is_free(port)
+
+
 def _banner(url: str, open_browser: bool) -> str:
     line = "=" * 68
     how = ("Your web browser should open it by itself; if not, open that address."
@@ -130,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="open the web UI in the default browser once the server is listening")
     parser.add_argument("--no-install", action="store_true",
                         help="do not install missing or changed parts in the background (for developers)")
+    parser.add_argument("--replace", action="store_true",
+                        help="if LodChong Studio is already running, shut down the old instance and start a fresh one")
     args = parser.parse_args(argv)
 
     _accept_ctrl_c()
@@ -144,24 +163,42 @@ def main(argv: list[str] | None = None) -> int:
     port = wanted
     if not port_is_free(wanted):
         if _is_lc_hub(wanted):
-            url = f"http://127.0.0.1:{wanted}"
-            print(f"\nLodChong Studio is already running at {url} - use that window/tab.\n"
-                  f"(This second window can be closed.)\n", flush=True)
-            if open_browser:
-                webbrowser.open(url)
-            return 0
-        try:
-            port = find_free_port(wanted + 1, {int(merged["ports"][t]) for t in paths.TOOL_IDS})
-        except ToolError as e:
-            log.error("%s", e)
-            return 1
-        log.warning("Port %s is used by another program, so LodChong Studio uses port %s instead.", wanted, port)
+            if args.replace:
+                log.info("Stopping previous LodChong Studio instance on port %s…", wanted)
+                _stop_running_hub(wanted)
+            if not port_is_free(wanted):
+                url = f"http://127.0.0.1:{wanted}"
+                print(f"\nLodChong Studio is already running at {url} - use that window/tab.\n"
+                      f"(This second window can be closed.)\n", flush=True)
+                if open_browser:
+                    webbrowser.open(url)
+                return 0
+        if not port_is_free(wanted):
+            try:
+                port = find_free_port(wanted + 1, {int(merged["ports"][t]) for t in paths.TOOL_IDS})
+            except ToolError as e:
+                log.error("%s", e)
+                return 1
+            log.warning("Port %s is used by another program, so LodChong Studio uses port %s instead.", wanted, port)
     try:
         lock = _hold_hub_lock()   # held until this process ends
     except _AlreadyRunning:
-        print("\nLodChong Studio is already running in another window - use that window/tab.\n"
-              "(This second window can be closed.)\n", flush=True)
-        return 0
+        if args.replace:
+            import time
+            for _ in range(30):
+                time.sleep(0.2)
+                try:
+                    lock = _hold_hub_lock()
+                    break
+                except _AlreadyRunning:
+                    continue
+            else:
+                print("\nLodChong Studio is still closing in another window - try again in a moment.\n", flush=True)
+                return 0
+        else:
+            print("\nLodChong Studio is already running in another window - use that window/tab.\n"
+                  "(This second window can be closed.)\n", flush=True)
+            return 0
 
     allow_remote = args.host.strip("[]").lower() not in LOOPBACK_NAMES
     local_host = "127.0.0.1" if not allow_remote or args.host in ("0.0.0.0", "::") else args.host
@@ -176,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     config = uvicorn.Config(app, host=args.host, port=port, log_config=None, access_log=False,
                             timeout_graceful_shutdown=5)
     server = uvicorn.Server(config)
+    app.state.request_shutdown = lambda: setattr(server, "should_exit", True)
 
     async def run() -> None:
         announce = asyncio.create_task(_announce_when_listening(server, url, open_browser))

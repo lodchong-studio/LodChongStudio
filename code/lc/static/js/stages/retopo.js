@@ -19,7 +19,7 @@ import { h, plural } from '../dom.js';
 import { icon } from '../icons.js';
 import { ACTIVE_JOB, boxesOf, bump, getProp, jobFor, projectId, store, toolName, toolStatus } from '../store.js';
 import { pollStatusSoon, queueSettings, replaceProp, savePlacement, startJob, updateUi } from '../actions.js';
-import { field, segmented, seedInput, sliderField, spinner } from '../controls.js';
+import { field, segmented, seedInput, sliderField, spinner, toggle } from '../controls.js';
 import { attempt, confirmDialog, toast } from '../ui.js';
 import { licenseChip, licenseLine } from '../licenses.js';
 import {
@@ -479,7 +479,9 @@ function buildProp(prop) {
       onInput: (v) => set({ triflow_quad_ratio: +v.toFixed(2) }),
     }), { title: 'How strongly TriFlow lines its triangles up in pairs that read as quads. The mesh stays triangles.' }),
     quietField('Seed', seedInput(s.triflow_seed ?? 0, (v) => set({ triflow_seed: v }), { randomMeansMinusOne: false }),
-      'Change it for a different take on the same model.'));
+      'Change it for a different take on the same model.'),
+    toggle(s.triflow_fill_holes !== false, (v) => set({ triflow_fill_holes: v }), 'Fill holes (Watertight)',
+      'อุดรูอัตโนมัติทั้งก่อนและหลัง Retopo เพื่อให้โมเดลตันสนิทไม่มีช่องโหว่ (ปิดได้หากต้องการให้โมเดลมีช่องเปิด)'));
   // Instant Meshes: its own settings are in its viewer, which also shapes a mesh by hand.
   const handBtn = h('button', {
     class: 'btn ghost sv-wide', onclick: () => {
@@ -869,7 +871,9 @@ export function settingsChanged(prop) {
   const differs = (made, now) => typeof made === 'number' && Math.abs(made - now) > 1e-6;
   if (method === 'lato2') return differs(st.seed, set.lato2_seed ?? 0);
   if (method === 'triflow') {
-    return differs(st.quad_ratio, set.triflow_quad_ratio ?? TRIFLOW_QUADS) || differs(st.seed, set.triflow_seed ?? 0);
+    const fillChanged = typeof st.fill_holes === 'boolean' && st.fill_holes !== (set.triflow_fill_holes !== false);
+    return differs(st.quad_ratio, set.triflow_quad_ratio ?? TRIFLOW_QUADS)
+      || differs(st.seed, set.triflow_seed ?? 0) || fillChanged;
   }
   return false;
 }
@@ -939,9 +943,8 @@ export default {
   /** The prop the workbench shows. */
   shownId: () => shownId,
 
-  /** On to Projection once every prop has a picked, up-to-date clean mesh and none is being made again. */
+  /** Allow moving on to Projection / All Pivots / Export for any prop that is ready, without blocking on other props. */
   ctaEnabled() {
-    const hint = waitingHint(boxesOf().filter(inStage));
-    return hint ? { enabled: false, blocked: true, hint } : { enabled: true };
+    return { enabled: true };
   },
 };

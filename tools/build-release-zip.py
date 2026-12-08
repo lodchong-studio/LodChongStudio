@@ -6,16 +6,19 @@ AI weights (~100 GB) so the recipient gets a clean portable zip that auto-instal
 everything on first launch via run-browser/run-lodchong-studio.bat.
 """
 import os
+import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(r"G:\LodChongStudio")
-OUT_ZIP = Path(r"G:\LodChongStudio-v1.0-windows.zip")
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "v1.0.2"
+OUT_ZIP = Path(rf"G:\LodChongStudio-{VERSION}-windows.zip")
 TOP_NAME = "LodChongStudio"
 
 SKIP_TOP_DIRS = {".git", ".github", "exports", "models", "projects"}
 SKIP_TOP_FILES = {
     "HANDOVER-LodChong-Studio.md",
+    "RELEASE-WORKFLOW.md",
     "spellcast3d-stage-by-stage.gif",
     "spellcast_yt_video_demo_banner.jpg",
     "lodchong-studio-config.ini",  # written fresh from code/lc/config-template.ini

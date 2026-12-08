@@ -1551,17 +1551,27 @@ function buildBench(prop) {
         return;
       }
       enhanceBtn.disabled = true;
-      const origText = enhanceBtn.textContent;
       enhanceBtn.textContent = 'กำลังแปลง…';
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 18000);
       try {
-        const res = await api('POST', '/api/prompt/enhance', { text: raw });
-        if (res?.prompt) {
-          prompt.value = res.prompt;
-          set({ prompt: res.prompt });
+        const res = await fetch('/api/prompt/enhance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: raw }),
+          signal: ctrl.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.detail || `HTTP ${res.status}`);
+        if (data?.prompt) {
+          prompt.value = data.prompt;
+          set({ prompt: data.prompt });
           toast('แปลงเป็น Prompt เรียบร้อย', 'success');
         }
       } catch (e) {
-        const msg = e?.message || String(e);
+        const msg = e?.name === 'AbortError'
+          ? 'หมดเวลาเชื่อมต่อ Gemini API (18 วิ) กรุณากดลองใหม่อีกครั้ง'
+          : (e?.message || String(e));
         if (msg.includes('GEMINI_KEY_MISSING')) {
           toast('ยังไม่ได้ใส่ Gemini API Key — กรุณาตั้งค่าใน Settings', 'warn');
           openSettings('advanced');
@@ -1569,8 +1579,9 @@ function buildBench(prop) {
           toast(msg, 'error', 8000);
         }
       } finally {
+        clearTimeout(timer);
         enhanceBtn.disabled = false;
-        enhanceBtn.textContent = origText;
+        enhanceBtn.textContent = '✨ AI Prompt';
       }
     },
   }, '✨ AI Prompt');

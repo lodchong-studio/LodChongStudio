@@ -49,7 +49,7 @@ FACES_PER_VERTEX = 2               # TriFlow is asked for triangles: this many p
 MIN_FACES = 500
 MAX_FACES = FACES_PER_VERTEX * 1000 * projects.RETOPO_MAX_SIZE
 MAX_SEED = 2 ** 31 - 1             # projects.RETOPO_NUMBERS
-DEFAULTS = {"triflow_quad_ratio": 0.95, "triflow_seed": 0}
+DEFAULTS = {"triflow_quad_ratio": 0.95, "triflow_seed": 0, "triflow_fill_holes": True}
 QEM_THRESHOLD = 12.0               # TriFlow's own default: the largest error its final simplification allows
 # Under a thousand vertices the artist asks for a mesh that small on purpose, so the simplification may go as far as
 # it takes (the launcher's largest). At TriFlow's default it stopped a rifle near 470 vertices whether 100, 250 or
@@ -86,7 +86,7 @@ def triflow_params(settings: Mapping[str, Any]) -> dict[str, Any]:
         raise StageError("TriFlow's Quads must be a number from 0 to 1.")
     if not _whole(seed) or not 0 <= seed <= MAX_SEED:
         raise StageError(f"TriFlow's Seed must be a whole number from 0 to {MAX_SEED:,}.")
-    return {"quad_ratio": float(ratio), "seed": int(seed)}
+    return {"quad_ratio": float(ratio), "seed": int(seed), "fill_holes": bool(values["triflow_fill_holes"])}
 
 
 def faces_for(size: float) -> int:
@@ -218,6 +218,8 @@ class TriflowAdapter(ToolAdapter):
             "seed": made.get("seed", wanted["seed"]),
             "target_faces": faces_for(size),
             "quad_ratio": wanted["quad_ratio"],
+            "fill_holes": wanted["fill_holes"],
+            "holes_filled": int(made.get("holes_filled") or 0),
             "watertight": made.get("watertight"),
         }
         if isinstance(made.get("note"), str) and made["note"]:

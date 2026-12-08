@@ -1026,6 +1026,17 @@ def create_app(adapters: dict[str, ToolAdapter] | None = None, *,
         """{"prompts": [{"id", "name", "text", "shown"}]}: the whole library, saved -> the same, as saved."""
         return {"prompts": promptlib.write(library_file, body.get("prompts"))}
 
+    @app.post("/api/shutdown")
+    async def shutdown_hub() -> dict[str, Any]:
+        """Gracefully stop the hub and all running AI tools (used by the Quit button and --replace re-launch)."""
+        import signal
+        cb = getattr(app.state, "request_shutdown", None)
+        if callable(cb):
+            asyncio.get_running_loop().call_later(0.15, cb)
+        else:
+            asyncio.get_running_loop().call_later(0.15, lambda: os.kill(os.getpid(), signal.SIGTERM))
+        return {"ok": True}
+
     @app.post("/api/prompt/enhance")
     async def enhance_prompt(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         """{"text": "..."}: convert casual Thai/any-language text into an English 3D-asset image prompt via Gemini API."""
@@ -1045,9 +1056,12 @@ def create_app(adapters: dict[str, ToolAdapter] | None = None, *,
         system_instruction = (
             "You are an expert 3D game asset prompt engineer. Convert the user's casual description "
             "(in Thai or any language) into ONE concise, vivid English prompt optimized for generating "
-            "a single 3D prop reference image. Describe the exact subject, shape, materials, surface texture, "
-            "and colors clearly. Include: isolated single object, centered, front three-quarter view, "
-            "even neutral studio lighting, clean silhouette, no background clutter, no text or watermark. "
+            "a clean, watertight 3D prop reference image with no missing surfaces or holes. Describe the exact subject, "
+            "shape, materials, surface texture, and colors clearly. Include: isolated single solid closed 3D object, "
+            "complete base and edges (no cut-off bottom, no ground plane or sand skirt), centered, front three-quarter view "
+            "(unless the user asks for 4 views / turnaround, in which case specify an orthographic sheet of four quadrants: "
+            "front, back, left, right), even neutral studio lighting, clean silhouette, no background clutter, "
+            "no text or watermark. "
             "Output ONLY the final English prompt (1-2 sentences, plain text, no quotes, no markdown, no explanation)."
         )
         payload = json.dumps({
@@ -1061,7 +1075,7 @@ def create_app(adapters: dict[str, ToolAdapter] | None = None, *,
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
+                with urllib.request.urlopen(req, timeout=15) as resp:
                     data = json.loads(resp.read().decode("utf-8", "replace"))
             except urllib.error.HTTPError as e:
                 detail = ""
