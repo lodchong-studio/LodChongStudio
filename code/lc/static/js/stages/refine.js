@@ -282,7 +282,7 @@ function buildProp(prop) {
         : !chosen ? h('span', { class: 'chip', title: PICK }, icon('info'),
           current ? 'Not chosen: stays as it is' : 'Not chosen: stays as it was made')
           : h('span', { class: 'chip ot-chosen' }, icon('sparkles'), `Chosen: waits for “${GO}”`));
-    const held = !!file && !!stageJob('mesh');
+    const held = !!file && !!jobFor('mesh', p.id);
     const key = held ? 'held' : file ? boxFile(p, file, 'mesh') : 'none';
     if (key === shown) return;
     shown = key;
@@ -342,7 +342,7 @@ function buildProp(prop) {
         || (p.images?.chosen ? thumbUrl(p, 'images') || boxFile(p, p.images.chosen, 'images') : null));
       error.sync(p);
       gate.sync();
-      busy.sync(p, made.glb ? HELD : '');
+      busy.sync(p);
       go.sync();
       bare.hidden = !!cannot || refineTextured(p);
       pictures.el.hidden = !made.glb || tileable(p);

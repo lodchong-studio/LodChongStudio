@@ -1011,8 +1011,9 @@ def create_app(adapters: dict[str, ToolAdapter] | None = None, *,
         its DDS textures, into the prop's own folder in the project's export folder, then opened in Blender ->
         {"folder", "folder_path", "files", "shown", "opened"}; "opened" says whether Blender was started."""
         blender = await asyncio.to_thread(fivem.blender_executable)
+        make_lods = bool(body.get("make_lods"))
         saved = await saving(project, lambda: hub.exporter.save_blender(project, prop_id, body.get("stage"),
-                                                                        blender))
+                                                                        blender, make_lods=make_lods))
         opened = await asyncio.to_thread(fivem.open_blender, blender, saved.folder / str(saved.shown))
         return {**saved.answer(opened), "warnings": saved.warnings}
 
@@ -1125,7 +1126,9 @@ def create_app(adapters: dict[str, ToolAdapter] | None = None, *,
         if formats is not None and not (isinstance(formats, list) and all(isinstance(f, str) for f in formats)):
             raise ProjectError("Name the file types to save.")
         blender = await asyncio.to_thread(fivem.blender_executable) if formats and "blend" in formats else None
-        saved = await saving(project, lambda: hub.exporter.save_all(project, only, formats=formats, blender=blender))
+        make_lods = bool(payload.get("make_lods"))
+        saved = await saving(project, lambda: hub.exporter.save_all(project, only, formats=formats, blender=blender,
+                                                                    make_lods=make_lods))
         return {**saved.answer(False), "props": saved.props, "warnings": saved.warnings}
 
     @app.post("/api/pick-folder")

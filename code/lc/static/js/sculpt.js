@@ -644,6 +644,215 @@ export class SculptMesh {
     return 0;
   }
 
+  /** Captures vertices inside the brush sphere for a smooth Grab (Move) drag stroke. */
+  grabStart(centre, radius, strength) {
+    const size = this.region(centre, radius);
+    if (!size) return null;
+    this.remember();
+    const ids = this.ids.slice(0, size);
+    const weights = this.weight.slice(0, size);
+    const start = new Float32Array(size * 3);
+    for (let i = 0; i < size; i++) {
+      const u = ids[i] * 3;
+      start[i * 3] = this.P[u];
+      start[i * 3 + 1] = this.P[u + 1];
+      start[i * 3 + 2] = this.P[u + 2];
+    }
+    return { ids, weights, start, strength: Math.max(0.15, Math.min(1, strength)) };
+  }
+
+  /** Moves the vertices captured by grabStart() by local-space `delta` ([dx, dy, dz]). */
+  grabMove(state, delta) {
+    if (!state) return 0;
+    const { ids, weights, start, strength } = state;
+    const [dx, dy, dz] = delta;
+    const P = this.P;
+    for (let i = 0; i < ids.length; i++) {
+      const u = ids[i] * 3;
+      const w = weights[i] * strength;
+      P[u] = start[i * 3] + dx * w;
+      P[u + 1] = start[i * 3 + 1] + dy * w;
+      P[u + 2] = start[i * 3 + 2] + dz * w;
+    }
+    this.touch(ids, ids.length);
+    return ids.length;
+  }
+
+  /**
+   * One dab of the Erase / Trim brush: collapses unwanted vertices inside the brush sphere onto the nearest
+   * surviving rim vertex (or to the island's centre if completely disconnected), making unwanted bits vanish
+   * cleanly without spikes and letting Retopo drop the degenerate faces automatically.
+   */
+  erase(centre, radius, strength) {
+    const size = this.region(centre, radius);
+    if (!size) return 0;
+    this.remember();
+    const { P, ids, near } = this;
+    const inside = new Uint8Array(this.count);
+    for (let i = 0; i < size; i++) inside[ids[i]] = 1;
+    const rim = [];
+    const seenRim = new Uint8Array(this.count);
+    for (let i = 0; i < size; i++) {
+      const u = ids[i];
+      for (let k = near.start[u]; k < near.start[u + 1]; k++) {
+        const w = near.list[k];
+        if (!inside[w] && !seenRim[w]) {
+          seenRim[w] = 1;
+          rim.push(w);
+        }
+      }
+    }
+    const pull = Math.min(1, Math.max(0.35, strength * 1.6));
+    if (!rim.length) {
+      // Whole disconnected piece inside the brush: collapse it to a single point (zero-area -> invisible).
+      const cx = P[ids[0] * 3], cy = P[ids[0] * 3 + 1], cz = P[ids[0] * 3 + 2];
+      for (let i = 0; i < size; i++) {
+        const u = ids[i] * 3;
+        P[u] = cx; P[u + 1] = cy; P[u + 2] = cz;
+      }
+    } else {
+      for (let i = 0; i < size; i++) {
+        const u = ids[i] * 3;
+        const ux = P[u], uy = P[u + 1], uz = P[u + 2];
+        let best = rim[0], bestD2 = Infinity;
+        for (let j = 0; j < rim.length; j++) {
+          const r = rim[j] * 3;
+          const d2 = (P[r] - ux) ** 2 + (P[r + 1] - uy) ** 2 + (P[r + 2] - uz) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; best = rim[j]; }
+        }
+        const b = best * 3;
+        P[u] = ux + (P[b] - ux) * pull;
+        P[u + 1] = uy + (P[b + 1] - uy) * pull;
+        P[u + 2] = uz + (P[b + 2] - uz) * pull;
+      }
+    }
+    this.touch(ids, size);
+    return size;
+  }
+
+  /** Lazily computed Uint8Array(count) where 1 marks vertices on open boundary edges (hole rims). */
+  boundaryMask() {
+    if (this._boundary) return this._boundary;
+    const { tri, count } = this;
+    const edgeUse = new Map();
+    for (let f = 0; f < tri.length; f += 3) {
+      const a = tri[f], b = tri[f + 1], c = tri[f + 2];
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+        const key = u < v ? u * count + v : v * count + u;
+        edgeUse.set(key, (edgeUse.get(key) || 0) + 1);
+      }
+    }
+    const mask = new Uint8Array(count);
+    for (const [key, uses] of edgeUse) {
+      if (uses !== 1) continue;
+      const u = Math.floor(key / count);
+      const v = key - u * count;
+      mask[u] = 1;
+      mask[v] = 1;
+    }
+    this._boundary = mask;
+    return mask;
+  }
+
+  /**
+   * One dab of the Close Hole / Patch brush: pinches open-hole boundary rims cleanly shut toward their centre
+   * (or fills a hollow dent/pit toward the surrounding rim plane if there are no open edges in the brush).
+   */
+  closeHole(centre, radius, strength) {
+    const size = this.region(centre, radius);
+    if (!size) return 0;
+    this.remember();
+    const { P, ids, weight, near } = this;
+    const bdMask = this.boundaryMask();
+    const bd = [];
+    for (let i = 0; i < size; i++) {
+      if (bdMask[ids[i]]) bd.push(ids[i]);
+    }
+    if (bd.length >= 2) {
+      let cx = 0, cy = 0, cz = 0;
+      for (let i = 0; i < bd.length; i++) {
+        const u = bd[i] * 3;
+        cx += P[u]; cy += P[u + 1]; cz += P[u + 2];
+      }
+      cx /= bd.length; cy /= bd.length; cz /= bd.length;
+      const pull = Math.min(1, Math.max(0.25, strength * 0.85));
+      for (let i = 0; i < bd.length; i++) {
+        const u = bd[i] * 3;
+        P[u] += (cx - P[u]) * pull;
+        P[u + 1] += (cy - P[u + 1]) * pull;
+        P[u + 2] += (cz - P[u + 2]) * pull;
+      }
+    } else {
+      // No open boundary inside the brush: fill a recessed hollow/dent toward the average of its neighbours.
+      const pull = Math.min(0.65, Math.max(0.15, strength * 0.55));
+      for (let i = 0; i < size; i++) {
+        const id = ids[i];
+        const u = id * 3;
+        const n = near.start[id + 1] - near.start[id];
+        if (!n) continue;
+        let sx = 0, sy = 0, sz = 0;
+        for (let k = near.start[id]; k < near.start[id + 1]; k++) {
+          const w = near.list[k] * 3;
+          sx += P[w]; sy += P[w + 1]; sz += P[w + 2];
+        }
+        const f = weight[i] * pull;
+        P[u] += (sx / n - P[u]) * f;
+        P[u + 1] += (sy / n - P[u + 1]) * f;
+        P[u + 2] += (sz / n - P[u + 2]) * f;
+      }
+    }
+    this.touch(ids, size);
+    return size;
+  }
+
+  /** Removes disconnected floating islands smaller than `ratio` of the largest connected component. */
+  cleanFloaters(ratio = 0.05) {
+    const { count, near, P } = this;
+    const comp = new Int32Array(count).fill(-1);
+    const queue = new Uint32Array(count);
+    const comps = [];
+    for (let s = 0; s < count; s++) {
+      if (comp[s] >= 0) continue;
+      const cid = comps.length;
+      let head = 0, tail = 0;
+      comp[s] = cid;
+      queue[tail++] = s;
+      while (head < tail) {
+        const u = queue[head++];
+        for (let k = near.start[u]; k < near.start[u + 1]; k++) {
+          const w = near.list[k];
+          if (comp[w] < 0) { comp[w] = cid; queue[tail++] = w; }
+        }
+      }
+      comps.push(queue.slice(0, tail));
+    }
+    if (comps.length <= 1) return { removed: 0, step: null };
+    let maxLen = 0;
+    for (const c of comps) if (c.length > maxLen) maxLen = c.length;
+    const cutoff = Math.max(4, Math.floor(maxLen * ratio));
+    const small = comps.filter((c) => c.length < maxLen && c.length <= cutoff);
+    if (!small.length) return { removed: 0, step: null };
+    const total = small.reduce((n, c) => n + c.length, 0);
+    this.beginStroke();
+    this.ids = grownCopy(this.ids, total, 0);
+    let idx = 0;
+    for (const c of small) {
+      for (let i = 0; i < c.length; i++) this.ids[idx++] = c[i];
+    }
+    this.size = total;
+    this.remember();
+    for (const c of small) {
+      const a = c[0] * 3;
+      const ax = P[a], ay = P[a + 1], az = P[a + 2];
+      for (let i = 1; i < c.length; i++) {
+        const u = c[i] * 3;
+        P[u] = ax; P[u + 1] = ay; P[u + 2] = az;
+      }
+    }
+    this.touch(this.ids, total);
+    return { removed: small.length, step: this.endStroke() };
+  }
+
   /** A stroke begins: its dabs' vertices are kept as they were, for endStroke's step. */
   beginStroke() {
     this.strokeIds = new Uint32Array(1024);

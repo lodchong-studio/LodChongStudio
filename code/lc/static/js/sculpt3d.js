@@ -11,7 +11,7 @@
 // same shape at once, and a session's shape() is what is saved into its file.
 
 import { lineOfSight } from './paint3d.js';
-import { SculptMesh } from './sculpt.js';
+import { SculptMesh } from './sculpt.js?v=4';
 import { undoStamp } from './undo.js';
 
 const SPACING = 0.25;        // dabs along a stroke: this share of the brush's radius apart (on the screen)
@@ -140,7 +140,18 @@ export function createSculptor(viewer, ui) {
     const [o2, d2] = ray(clientX + ui.size() / 2, clientY);
     const t = hit.distance;
     const [x, y, z] = hit.point;
-    return { point: hit.point, radius: Math.hypot(o2.x + d2.x * t - x, o2.y + d2.y * t - y, o2.z + d2.z * t - z) };
+    return { point: hit.point, distance: t, radius: Math.hypot(o2.x + d2.x * t - x, o2.y + d2.y * t - y, o2.z + d2.z * t - z) };
+  }
+
+  /** Point along the pointer's ray at local depth `distance` (for Grab dragging in camera plane). */
+  function pointAtDepth(clientX, clientY, distance) {
+    const rect = canvas.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    const { origin, direction } = lineOfSight(viewer.camera, nx, ny);
+    const o = origin.applyMatrix4(stroke.toLocal);
+    const d = direction.transformDirection(stroke.toLocal);
+    return [o.x + d.x * distance, o.y + d.y * distance, o.z + d.z * distance];
   }
 
   function dab(clientX, clientY) {
@@ -165,11 +176,19 @@ export function createSculptor(viewer, ui) {
     viewer.holdStill();     // (the stroke reads the camera as it is now)
     s.mesh.updateWorldMatrix(true, false);
     const toLocal = s.mesh.matrixWorld.clone().invert();
-    stroke = { id: e.pointerId, session: s, tool: ui.tool(), last: { x: e.clientX, y: e.clientY }, toLocal };
+    stroke = { id: e.pointerId, session: s, tool: ui.tool(), last: { x: e.clientX, y: e.clientY }, toLocal, grab: null };
     ui.strokeStart();
     s.sculpt.beginStroke();
     try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is gone already */ }
-    dab(e.clientX, e.clientY);
+    if (stroke.tool === 'grab') {
+      const at = under(s, e.clientX, e.clientY);
+      if (at && at.radius > 0) {
+        const state = s.sculpt.grabStart(at.point, at.radius, ui.strength());
+        if (state) stroke.grab = { state, origin: at.point, distance: at.distance };
+      }
+    } else {
+      dab(e.clientX, e.clientY);
+    }
     if (s.upload()) viewer.redraw();
     return true;
   }
@@ -179,6 +198,15 @@ export function createSculptor(viewer, ui) {
     // The button is up and no "pointerup" said so (let go outside the window, or with another button held).
     if (e.buttons !== undefined && !(e.buttons & 1)) {
       finish(e);
+      return;
+    }
+    if (stroke.tool === 'grab') {
+      if (stroke.grab) {
+        const cur = pointAtDepth(e.clientX, e.clientY, stroke.grab.distance);
+        const o = stroke.grab.origin;
+        stroke.session.sculpt.grabMove(stroke.grab.state, [cur[0] - o[0], cur[1] - o[1], cur[2] - o[2]]);
+        if (stroke.session.upload()) viewer.redraw();
+      }
       return;
     }
     const events = e.getCoalescedEvents?.() || [];
@@ -238,6 +266,17 @@ export function createSculptor(viewer, ui) {
     session: (make = true) => session(make),
     sculpting: () => !!stroke,
     cancel: () => finish(null),
+    cleanFloaters() {
+      const s = session(true);
+      if (!s) return { removed: 0, why };
+      const { removed, step } = s.sculpt.cleanFloaters();
+      if (!removed || !step) return { removed: 0 };
+      s.upload(true);
+      viewer.redraw();
+      s.record(step);
+      ui.changed();
+      return { removed };
+    },
     detach() {
       finish(null);
       if (viewer.paintHook) viewer.paintHook = null;

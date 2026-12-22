@@ -192,7 +192,8 @@ STAGE_DEFAULTS: dict[str, dict[str, dict[str, Any]]] = {
         "settings": {"method": paths.TRIFLOW, "sizes": [2], "target_vertices": 5000, "pure_quad": False,
                      "crease_angle": -1, "smooth_iter": 2, "uv_leniency": UV_LENIENCY, "rosy": 4, "posy": 4,
                      "extrinsic": True, "align_to_boundaries": False,
-                     "lato2_seed": 0, "triflow_quad_ratio": 0.95, "triflow_seed": 0, "triflow_fill_holes": True},
+                     "lato2_seed": 0, "triflow_quad_ratio": 0.95, "triflow_seed": 0,
+                     "triflow_fill_holes": True, "triflow_smooth": "off"},
         # variants: the clean meshes `method` made from the 3D model `source`, [{"size", "obj", "stats"}], one per
         # size (retopo/<size>k/<the tool's file>; _variants_patch). obj and stats: the variant the rest of the
         # app uses - the one picked, else the first - and accepted: the artist picked it (or it is the only size).

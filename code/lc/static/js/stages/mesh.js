@@ -263,7 +263,7 @@ function buildProp(prop) {
     // step in turn, so the busy words are about other props too, and the faint picture of this one misled. No 3D
     // model shows while any is being made: the progress stays in its place (HELD), the card is the job's.
     const working = !!jobFor('mesh', p.id);
-    const held = !!glb && !!stageJob('mesh');
+    const held = !!glb && working;
     const key = held ? 'held' : glb ? `glb|${boxFile(p, glb, 'mesh')}` : `none|${chosen}|${unsupported()}|${working}|${tileable(p)}`;
     if (key === shownModel) return;
     shownModel = key;
@@ -474,7 +474,7 @@ function buildProp(prop) {
     gate.sync();
     gate.hidden ||= !p.images?.chosen;   // an imported prop needs no 3D generator
     error.sync(p);
-    busy.sync(p, p.mesh?.glb ? HELD : '');
+    busy.sync(p);
     go.sync();
     syncShape(p);
     syncQuality();

@@ -15,14 +15,84 @@ printed: {"result": ...} or {"error": ...}.
 import json
 import sys
 import traceback
+from collections import Counter
 from pathlib import Path
 
 import addon_utils
+import bmesh
 import bpy
 
 SHADER = "normal_spec.sps"
 SAMPLERS = (("diffuse", "DiffuseSampler", "sRGB"), ("normal", "BumpSampler", "Non-Color"),
             ("specular", "SpecSampler", "Non-Color"))
+
+
+def _mesh_qa(obj):
+    """Fast pre-export mesh QA (adapted from EL4CTEO/blender-skills, MIT)."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    tris = sum(max(len(f.verts) - 2, 0) for f in bm.faces)
+    open_edges = sum(1 for e in bm.edges if e.is_boundary)
+    non_manifold = sum(1 for e in bm.edges if not e.is_manifold and not e.is_boundary)
+    centers = Counter(tuple(round(c, 4) for c in f.calc_center_median()) for f in bm.faces)
+    zfight = sum(cnt - 1 for cnt in centers.values() if cnt > 1)
+    seen, islands = set(), 0
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        islands += 1
+        stack = [f]
+        seen.add(f.index)
+        while stack:
+            cur = stack.pop()
+            for e in cur.edges:
+                for nf in e.link_faces:
+                    if nf.index not in seen:
+                        seen.add(nf.index)
+                        stack.append(nf)
+    inverted = open_edges == 0 and len(bm.faces) > 0 and bm.calc_volume(signed=True) < -1e-6
+    verts = len(bm.verts)
+    bm.free()
+    warns = []
+    if zfight > 0:
+        warns.append(f"{obj.name}: {zfight} overlapping/Z-fighting faces")
+    if inverted:
+        warns.append(f"{obj.name}: inverted normals (signed volume < 0)")
+    if non_manifold > 0:
+        warns.append(f"{obj.name}: {non_manifold} non-manifold edges")
+    if open_edges > 0:
+        warns.append(f"{obj.name}: {open_edges} open boundary edges")
+    if islands > 1:
+        warns.append(f"{obj.name}: {islands} separate mesh islands (check floating parts)")
+    return {
+        "verts": verts, "tris": tris, "open_edges": open_edges,
+        "non_manifold": non_manifold, "zfight": zfight, "islands": islands,
+        "inverted": inverted, "warnings": warns,
+    }
+
+
+def _build_lods(src, ratios=(0.5, 0.25, 0.125)):
+    """Create <name>_LOD1..N copies sharing Sollumz materials, hidden by default."""
+    lods = []
+    for idx, ratio in enumerate(ratios, start=1):
+        lod = src.copy()
+        lod.data = src.data.copy()
+        lod.name = lod.data.name = f"{src.name}_LOD{idx}"
+        for col in src.users_collection:
+            col.objects.link(lod)
+        dec = lod.modifiers.new(f"LOD{idx}", "DECIMATE")
+        dec.decimate_type = "COLLAPSE"
+        dec.ratio = ratio
+        dec.use_collapse_triangulate = True
+        with bpy.context.temp_override(object=lod, active_object=lod,
+                                       selected_objects=[lod], selected_editable_objects=[lod]):
+            bpy.ops.object.modifier_apply(modifier=dec.name)
+        lod.hide_viewport = True
+        lod.hide_render = True
+        tris = sum(max(len(p.vertices) - 2, 0) for p in lod.data.polygons)
+        lods.append({"level": idx, "name": lod.name, "verts": len(lod.data.vertices), "tris": tris})
+    return lods
 
 
 def sollumz():
@@ -75,6 +145,19 @@ def convert(request):
         if old.users == 0:
             bpy.data.materials.remove(old)
         new.name = name
+
+    qa_report = {}
+    qa_warnings = []
+    lods_made = []
+    make_lods = bool(request.get("make_lods"))
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    for obj in mesh_objs:
+        q = _mesh_qa(obj)
+        qa_report[obj.name] = q
+        qa_warnings.extend(q["warnings"])
+        if make_lods:
+            lods_made.extend(_build_lods(obj))
+
     blend = Path(request["blend"])
     blend.parent.mkdir(parents=True, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0      # no .blend1 beside a file saved again
@@ -85,7 +168,10 @@ def convert(request):
             "materials": [{"name": new.name, **{key: new.node_tree.nodes[node].image.filepath
                                                 for key, node, _ in SAMPLERS}}
                           for new in made.values()],
-            "skipped": sorted(set(skipped))}
+            "skipped": sorted(set(skipped)),
+            "lods": lods_made,
+            "qa": qa_report,
+            "qa_warnings": qa_warnings}
 
 
 def main():

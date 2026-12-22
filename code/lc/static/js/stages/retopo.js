@@ -437,7 +437,7 @@ function buildProp(prop) {
     const url = low ? boxFile(p, mesh.obj, 'retopo') : p.mesh?.glb ? boxFile(p, p.mesh.glb, 'mesh') : null;
     // No model is drawn while clean meshes are being made: drawing takes from what makes them. The progress
     // stays in its place.
-    const held = !!url && !!stageJob('retopo');
+    const held = !!url && !!jobFor('retopo', p.id);
     const key = held ? 'held' : url ? `${low ? 'obj' : 'glb'}|${url}` : 'none';
     if (key === shown) return;
     shown = key;
@@ -481,7 +481,14 @@ function buildProp(prop) {
     quietField('Seed', seedInput(s.triflow_seed ?? 0, (v) => set({ triflow_seed: v }), { randomMeansMinusOne: false }),
       'Change it for a different take on the same model.'),
     toggle(s.triflow_fill_holes !== false, (v) => set({ triflow_fill_holes: v }), 'Fill holes (Watertight)',
-      'อุดรูอัตโนมัติทั้งก่อนและหลัง Retopo เพื่อให้โมเดลตันสนิทไม่มีช่องโหว่ (ปิดได้หากต้องการให้โมเดลมีช่องเปิด)'));
+      'อุดรูอัตโนมัติทั้งก่อนและหลัง Retopo เพื่อให้โมเดลตันสนิทไม่มีช่องโหว่ (ปิดได้หากต้องการให้โมเดลมีช่องเปิด)'),
+    quietField('Hard-surface smooth', segmented([
+      { value: 'off', label: 'Off' },
+      { value: 'light', label: 'Light' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'strong', label: 'Strong' },
+    ], s.triflow_smooth || 'off', (v) => set({ triflow_smooth: v })),
+      'รีดผิวเรียบให้ตึงพร้อมรักษาสันขอบคม เหมาะกับหีบ กล่อง ตู้ หรืออาคาร (ปิดไว้สำหรับหินหรือสัตว์)'));
   // Instant Meshes: its own settings are in its viewer, which also shapes a mesh by hand.
   const handBtn = h('button', {
     class: 'btn ghost sv-wide', onclick: () => {
@@ -572,7 +579,7 @@ function buildProp(prop) {
         + `card has ${Math.round(vram / 1024)} GB: it may be slow or run out. Instant Meshes runs on the processor.`;
     }
     error.sync(p);
-    busy.sync(p, HELD);
+    busy.sync(p);
     go.sync();
     // What the tool said about the clean mesh on screen, or that it has no UVs (it can't be baked then).
     const st = mesh?.stats || {};
@@ -872,8 +879,9 @@ export function settingsChanged(prop) {
   if (method === 'lato2') return differs(st.seed, set.lato2_seed ?? 0);
   if (method === 'triflow') {
     const fillChanged = typeof st.fill_holes === 'boolean' && st.fill_holes !== (set.triflow_fill_holes !== false);
+    const smoothChanged = typeof st.smooth === 'string' && st.smooth !== (set.triflow_smooth || 'off');
     return differs(st.quad_ratio, set.triflow_quad_ratio ?? TRIFLOW_QUADS)
-      || differs(st.seed, set.triflow_seed ?? 0) || fillChanged;
+      || differs(st.seed, set.triflow_seed ?? 0) || fillChanged || smoothChanged;
   }
   return false;
 }

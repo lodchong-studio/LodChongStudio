@@ -28,6 +28,7 @@ const NOTHING = 'Nothing to save yet: it has no 3D model';
 const openExports = () => attempt(() => api('POST', '/api/open-folder', { which: 'exports', project: projectId() }));
 
 const FORMAT_KEY = 'lc.exportFormats';
+const LOD_KEY = 'lc.exportMakeLods';
 const FORMAT_OPTIONS = [
   { id: 'glb', label: '.glb', title: 'glTF Binary (.glb)' },
   { id: 'fbx', label: '.fbx', title: 'Autodesk FBX (.fbx) with embedded textures' },
@@ -35,6 +36,13 @@ const FORMAT_OPTIONS = [
   { id: 'blend', label: '.blend', title: 'Blender 5.0 (.blend + Sollumz normal_spec.sps + 3 DDS textures)' },
 ];
 const VALID_FORMATS = new Set(FORMAT_OPTIONS.map((f) => f.id));
+
+let makeLods = (() => {
+  try { return localStorage.getItem(LOD_KEY) === '1'; } catch { return false; }
+})();
+const saveMakeLods = () => {
+  try { localStorage.setItem(LOD_KEY, makeLods ? '1' : '0'); } catch {}
+};
 
 function loadFormats() {
   try {
@@ -86,7 +94,7 @@ export async function exportAll(onlyIds = null) {
     mine.at = id;
     changed();
     try {
-      const answer = await api('POST', `${projectApi(project)}/export-all`, { props: [id], formats });
+      const answer = await api('POST', `${projectApi(project)}/export-all`, { props: [id], formats, make_lods: makeLods });
       mine.answer = answer;
       mine.warnings.push(...(answer?.warnings || []));
       mine.results.set(id, { saved: true });
@@ -108,7 +116,7 @@ async function openInBlender(prop) {
     return;
   }
   await attempt(async () => {
-    const answer = await api('POST', `${projectApi()}/props/${encodeURIComponent(prop.id)}/blender`, { stage });
+    const answer = await api('POST', `${projectApi()}/props/${encodeURIComponent(prop.id)}/blender`, { stage, make_lods: makeLods });
     toastSaved(answer?.shown || '.blend', answer);
   });
 }
@@ -147,9 +155,25 @@ function savingBox(getCurrentProp) {
     }, opt.label);
     return { id: opt.id, btn };
   });
+  const lodToggle = h('button', {
+    type: 'button',
+    class: 'ex-fmt',
+    title: 'สร้าง _LOD1 (50%), _LOD2 (25%), _LOD3 (12.5%) อัตโนมัติในไฟล์ .blend สำหรับ FiveM',
+    onclick: () => {
+      makeLods = !makeLods;
+      saveMakeLods();
+      el.sync();
+    },
+  }, 'Auto-LOD (LOD1–3)');
+
+  const qaBadge = h('div', {
+    class: 'hint',
+    style: 'padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); font-size: 12px; line-height: 1.45;',
+  });
+
   const formatsBox = h('div', { class: 'ex-formats' },
     h('div', { class: 'ex-formats-label' }, 'Export formats'),
-    h('div', { class: 'ex-formats-row' }, ...fmtButtons.map((f) => f.btn)),
+    h('div', { class: 'ex-formats-row' }, ...fmtButtons.map((f) => f.btn), lodToggle),
   );
 
   const exportOne = h('button', {
@@ -170,7 +194,7 @@ function savingBox(getCurrentProp) {
     },
   }, icon('cube'), 'Open in Blender');
   const open = h('button', { class: 'btn ghost', onclick: openExports }, icon('folder'), 'Open the exports folder');
-  const el = h('div', { class: 'ex-box' }, formatsBox, title, now, bar, problems,
+  const el = h('div', { class: 'ex-box' }, formatsBox, qaBadge, title, now, bar, problems,
     h('div', { class: 'ex-buttons' }, exportOne, again, blenderBtn, open), h('p', { class: 'hint' }, SAVES));
   el.sync = () => {
     const mine = runHere();
@@ -184,6 +208,36 @@ function savingBox(getCurrentProp) {
     for (const { id, btn } of fmtButtons) {
       btn.classList.toggle('on', pickedFormats.has(id));
       btn.disabled = working;
+    }
+    lodToggle.classList.toggle('on', makeLods);
+    lodToggle.disabled = working;
+
+    // Pre-Export QA Summary Badge
+    if (!current || !currentStage) {
+      qaBadge.hidden = true;
+    } else {
+      qaBadge.hidden = false;
+      const retopo = current.retopo || {};
+      const picked = retopo.picked && retopo.results ? retopo.results[retopo.picked] : null;
+      const warns = [];
+      const okParts = [];
+      if (currentStage === 'projection') okParts.push('Baked Low-Poly ✅');
+      else if (currentStage === 'retopo') warns.push('ยังไม่ได้ Projection/Bake เท็กซ์เจอร์');
+      else warns.push('ส่งออกตัว High-Poly (ยังไม่ได้ Retopo)');
+      if (picked) {
+        const verts = picked.vertices || picked.verts;
+        if (verts) okParts.push(`${Number(verts).toLocaleString()} verts`);
+        const openEdges = Number(picked.open_edges ?? picked.openEdges ?? 0);
+        if (openEdges > 0) warns.push(`พบขอบเปิด ${openEdges} เส้น (แนะนำเปิด Fill Holes ใน Retopo)`);
+        else okParts.push('Watertight ✅');
+      }
+      if (pickedFormats.has('blend')) {
+        okParts.push(makeLods ? 'DDS + LOD1–3 ✅' : 'DDS-Only (.blend) ✅');
+      }
+      qaBadge.style.borderColor = warns.length ? 'rgba(255, 193, 7, 0.35)' : 'rgba(80, 220, 140, 0.35)';
+      qaBadge.textContent = warns.length
+        ? `🔍 QA: ${okParts.join(' · ')} | ⚠️ ${warns.join(' · ')}`
+        : `🔍 QA ผ่านพร้อมส่งออก: ${okParts.join(' · ')}`;
     }
 
     bar.hidden = !working;

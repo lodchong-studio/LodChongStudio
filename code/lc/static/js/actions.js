@@ -585,6 +585,10 @@ function finishJob(job, shown = new Set(), taken = new Set()) {
  * params: extra job parameters.
  */
 export async function startJob(stage, propIds, { tool = null, params = null } = {}) {
+  const active = (store.jobs || []).find((j) => ACTIVE_JOB.has(j.status));
+  if (active) {
+    throw new Error('กำลังประมวลผลพรอบอื่นอยู่ กรุณารอให้เสร็จก่อนเพื่อป้องกัน VRAM เต็ม (สามารถคลิกดูพรอบอื่นระหว่างรอได้)');
+  }
   await flushSettings();
   await savesOnTheirWay.flushAll();     // a shape sculpted a moment ago is in its file before the job reads it
   if (hasUnsaved()) throw new Error(`${UNSAVED} Nothing was started.`);

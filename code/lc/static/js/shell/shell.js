@@ -276,11 +276,8 @@ async function goto(target, opts = {}) {
  */
 async function jump(target) {
   if (!state.views || !store.project || state.moving || !STAGES.includes(target)) return;
-  const held = heldOnTheWay(state.stage, target, (stage) => guard(() => state.views[stage].ctaEnabled(makeCtx(stage))));
-  await goto(held ? held.stage : target);
-  if (!held) return;
-  column.refuse('cta');                                       // (the button that would lead on shakes ...)
-  emit('stage-held', { stage: target, hint: held.hint });     // ... and the stage clicked says why, where the artist looks
+  // Allow browsing any stage freely even while another prop is generating (startJob enforces 1 active job for VRAM safety).
+  await goto(target);
 }
 
 // ---- the "+", the stage's own button and the call to action ---------------------------------------------

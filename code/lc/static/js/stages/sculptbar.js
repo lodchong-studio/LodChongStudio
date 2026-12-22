@@ -33,6 +33,9 @@ export const HINTS = {
   light: ['Light: drag over the model to turn the light round it', 'Ctrl + move does the same with any tool · Alt or middle drag: orbit · Esc: put it down'],
   smooth: ['Smooth: drag over flat facets to round them · a larger brush rounds larger facets', KEYS],
   sharpen: ['Sharpen: drag along a soft edge to make it crisp · a large brush also closes narrow faces beside it', KEYS],
+  grab: ['Grab (ขยับ/ดึงผิว): คลิกลากบนโมเดลเพื่อดึงหรือขยับส่วนที่ต้องการ', KEYS],
+  erase: ['Erase (ลบส่วนเกิน): ระบายทับส่วนที่ไม่ต้องการเพื่อตัดลบออก (กด Ctrl+Z ย้อนกลับได้)', KEYS],
+  closeHole: ['ปิดรู (Patch): ระบายวนรอบขอบรูเพื่อดึงปิดรูให้สนิท หรืออุดหลุมบุบ (กด Ctrl+Z ย้อนกลับได้)', KEYS],
 };
 const RESET = 'Reset shape: the model gets back the shape it was made with';
 const LIGHT = 'Light: drag over the model to turn the light round it (Ctrl + move does it with any tool; double-click: the light as it was)';
@@ -160,27 +163,55 @@ export function createSculptBar({ busy = () => false, brushUp = () => {} } = {})
   const showStrength = slider('strength', (v) => Math.round(v * 1000), (pos) => pos / 1000,
     'Strength: how much one pass of the brush does', (v) => `${Math.round(v * 100)} percent`);
   const status = h('span', { class: 'pt-status', hidden: true }, 'Saving…');
-  const reset = h('button', { type: 'button', class: 'pt-flag sc-reset', hidden: true, title: RESET, 'aria-label': RESET, onclick: () => resetShape() },
-    icon('reset'));
-  const bar = h('div', { class: 'pt-bar' }, status, h('span', { class: 'sc-label' }, 'Size'), showSize.el,
-    h('span', { class: 'sc-label' }, 'Strength'), showStrength.el, reset);
+  const cleanBtn = h('button', {
+    type: 'button', class: 'sc-tool-btn sc-action-btn', title: 'Clean floaters: ลบเศษชิ้นส่วนลอยที่หลุดออกจากตัวโมเดลอัตโนมัติ',
+    'aria-label': 'Clean floaters', onclick: () => runCleanFloaters(),
+  }, icon('sparkles'), h('span', null, 'ลบเศษลอย'));
+  const reset = h('button', { type: 'button', class: 'sc-tool-btn sc-action-btn sc-reset', hidden: true, title: RESET, 'aria-label': RESET, onclick: () => resetShape() },
+    icon('reset'), h('span', null, 'คืนทรงเดิม'));
 
-  const tool = (name, glyph, title) => h('button', {
-    type: 'button', class: 'pt-tool', title, 'aria-label': title.split(':')[0], onclick: () => pick(brush.tool === name ? null : name),
-  }, icon(glyph));
+  let editOpen = false;
+  const editLabel = h('span', null, 'EDIT');
+  const editToggle = h('button', {
+    type: 'button', class: 'sc-edit-toggle', 'aria-pressed': 'false',
+    title: 'เข้าโหมดแก้ไขโมเดล 3D (ขยับ ลบส่วนเกิน เกลี่ยผิว)',
+    onclick: () => {
+      editOpen = !editOpen;
+      if (editOpen) pick(brush.tool || 'grab');
+      else if (brush.tool) pick(null);
+      else sync();
+    },
+  }, icon('pencil'), editLabel);
+
+  const tool = (name, glyph, label, title) => h('button', {
+    type: 'button', class: 'sc-tool-btn', title, 'aria-label': label, onclick: () => pick(brush.tool === name ? null : name),
+  }, icon(glyph), h('span', null, label));
   const orbit = h('button', {
-    type: 'button', class: 'pt-tool', title: 'Orbit: put the brush down, so the left button turns the view again (Esc)',
+    type: 'button', class: 'sc-tool-btn', title: 'Orbit: หมุนมุมกล้องปกติ (Esc)',
     'aria-label': 'Orbit', onclick: () => pick(null),
-  }, icon('orbit'));
-  const lamp = tool('light', 'light', LIGHT);
+  }, icon('orbit'), h('span', null, 'หมุนกล้อง'));
+  const grab = tool('grab', 'move', 'ขยับ (Grab)', 'Grab (ขยับ/ดึงผิว): คลิกลากเพื่อดึงหรือขยับรูปทรง');
+  const erase = tool('erase', 'trash', 'ลบ (Erase)', 'Erase (ลบส่วนเกิน): ระบายทับส่วนที่ไม่ต้องการเพื่อตัดลบออก');
+  const patch = tool('closeHole', 'stamp', 'ปิดรู (Patch)', 'ปิดรู (Patch): ระบายวนรอบขอบรูเพื่อดึงปิดรูให้สนิท');
+  const smooth = tool('smooth', 'smooth', 'เกลี่ย (Smooth)', 'Smooth: เกลี่ยผิวให้เรียบมน');
+  const sharpen = tool('sharpen', 'sharpen', 'คม (Sharpen)', 'Sharpen: เน้นสันขอบให้คมชัด');
+  const lamp = tool('light', 'light', 'แสง (Light)', LIGHT);
   lamp.addEventListener('dblclick', () => turnedTo(null));
-  const smooth = tool('smooth', 'smooth', 'Smooth: round off flat facets and steps');
-  const sharpen = tool('sharpen', 'sharpen', 'Sharpen: make a soft edge crisp');
-  const tools = h('div', { class: 'pt-tools' }, orbit, lamp, smooth, sharpen);
+
+  const sliders = h('div', { class: 'sc-sliders' },
+    h('div', { class: 'sc-slider-row' }, h('span', { class: 'sc-label' }, 'Size'), showSize.el),
+    h('div', { class: 'sc-slider-row' }, h('span', { class: 'sc-label' }, 'Strength'), showStrength.el));
+  const editPanel = h('div', { class: 'sc-edit-panel', hidden: true },
+    orbit, grab, erase, patch, smooth, sharpen, lamp,
+    h('div', { class: 'sc-sep' }),
+    sliders,
+    h('div', { class: 'sc-sep' }),
+    cleanBtn, reset, status);
+  const editDock = h('div', { class: 'sc-edit-dock' }, editToggle, editPanel);
   const lines = [h('span'), h('span')];
-  const hint = h('div', { class: 'pt-hint' }, ...lines);
+  const hint = h('div', { class: 'pt-hint sc-hint-corner' }, ...lines);
   const ring = h('div', { class: 'pt-ring', hidden: true });
-  const el = h('div', { class: 'pt-layer', hidden: true }, ring, h('div', { class: 'pt-dock' }, tools, h('div', { class: 'pt-row sc-row' }, hint, bar)));
+  const el = h('div', { class: 'pt-layer', hidden: true }, ring, editDock, hint);
 
   /** The brush up on the model bound here (none while its code loads or the model cannot be sculpted). */
   const toolUp = () => (sculptor && binding && brush.tool !== 'light' ? brush.tool : null);
@@ -212,7 +243,7 @@ export function createSculptBar({ busy = () => false, brushUp = () => {} } = {})
     brush.tool = name;
     if (name === 'light') return sync();
     if (name && viewer && !sculptor) {
-      loading ||= import('../sculpt3d.js');
+      loading ||= import('../sculpt3d.js?v=4');
       const mine = viewer;
       const { createSculptor } = await loading;
       if (viewer !== mine || sculptor) return sync();
@@ -229,12 +260,37 @@ export function createSculptBar({ busy = () => false, brushUp = () => {} } = {})
     sync();
   }
 
+  async function runCleanFloaters() {
+    if (!binding || busy() || resetting) return;
+    if (viewer && !sculptor) {
+      loading ||= import('../sculpt3d.js?v=4');
+      const mine = viewer;
+      const { createSculptor } = await loading;
+      if (viewer !== mine || sculptor) return;
+      sculptor = createSculptor(viewer, {
+        tool: () => toolUp(), size: () => brush.size, strength: () => brush.strength, busy: () => busy() || resetting,
+        strokeStart: () => el.classList.add('working'), strokeEnd: () => el.classList.remove('working'), changed,
+      });
+    }
+    if (!sculptor) return;
+    const res = sculptor.cleanFloaters();
+    if (res.why) toast(res.why, 'warn');
+    else if (res.removed) toast(`ลบเศษชิ้นส่วนลอยออก ${res.removed} ชิ้นแล้ว (กด Ctrl+Z ย้อนกลับได้)`, 'success');
+    else toast('ไม่พบเศษชิ้นส่วนลอยในโมเดลนี้', 'info');
+  }
+
   function sync() {
     const up = toolUp() || (lightUp() ? 'light' : null);
-    for (const [button, name] of [[lamp, 'light'], [smooth, 'smooth'], [sharpen, 'sharpen']]) {
+    if (up) editOpen = true;
+    editPanel.hidden = !editOpen;
+    editToggle.classList.toggle('on', editOpen);
+    editToggle.setAttribute('aria-pressed', String(editOpen));
+    editLabel.textContent = editOpen ? 'จบ EDIT' : 'EDIT';
+    for (const [button, name] of [[lamp, 'light'], [smooth, 'smooth'], [sharpen, 'sharpen'], [grab, 'grab'], [erase, 'erase'], [patch, 'closeHole']]) {
       button.classList.toggle('on', up === name);
       button.setAttribute('aria-pressed', String(up === name));
     }
+    orbit.classList.toggle('on', editOpen && !up);
     orbit.setAttribute('aria-pressed', String(!up));
     const words = up ? HINTS[up] : NAV;
     lines.forEach((line, i) => { line.textContent = words[i] || ''; });

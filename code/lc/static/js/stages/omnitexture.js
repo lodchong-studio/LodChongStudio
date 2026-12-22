@@ -516,7 +516,7 @@ function buildProp(prop) {
         class: 'chip warn', title: 'The 3D model was made again after this Omni-Texture. OmniTex it again to use the new one.',
       }, icon('alert'), '3D model changed: Omni-Texture again') : null);
     const t = target(p);
-    const held = !!t.url && !!wholeJob();
+    const held = !!t.url && !!jobFor('omnitexture', p.id);
     const key = held ? 'held' : t.url ? t.url : `empty|${!p.mesh?.glb}`;
     if (key === shown) return;
     shown = key;
@@ -957,7 +957,7 @@ function buildProp(prop) {
     syncAgain();
     gate.sync();
     error.sync(p);
-    busy.sync(p, wholeJob() ? HELD : '');
+    busy.sync(p);
     go.sync();
     syncMask(p);
     given.el.hidden = !canRun();

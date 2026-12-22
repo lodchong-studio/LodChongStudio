@@ -329,7 +329,8 @@ class Exporter:
         saved.shown = f"{name}.{fmt}"
         return saved
 
-    def save_blender(self, project: str, prop_id: str, stage: Any, blender: Path) -> Saved:
+    def save_blender(self, project: str, prop_id: str, stage: Any, blender: Path,
+                     make_lods: bool = False) -> Saved:
         """The prop as a Blender file for Sollumz, into the prop's folder beside what save_prop writes: the
         model with Sollumz's normal_spec shader and its DDS textures (<name>_diff.dds, _n.dds, _s.dds), saved
         as <name>.blend by Blender itself (fivem.build). `blender` is the Blender to run
@@ -358,7 +359,7 @@ class Exporter:
             name = stem
         folder = self.store.export_dir(data)
         saved = Saved(folder, folder / stem)
-        self._save_blend(project, prop, stage, model, name, saved, blender)
+        self._save_blend(project, prop, stage, model, name, saved, blender, make_lods=make_lods)
         saved.shown = f"{name}.blend"
         return saved
 
@@ -389,7 +390,8 @@ class Exporter:
         return saved
 
     def save_all(self, project: str, only: Collection[str] | None = None,
-                 formats: Collection[str] | None = None, blender: Path | None = None) -> Saved:
+                 formats: Collection[str] | None = None, blender: Path | None = None,
+                 make_lods: bool = False) -> Saved:
         """Every prop's best result - or the props `only` names -, each prop in its own folder: the bake (GLB,
         FBX, OBJ + MTL + maps, and/or .blend + DDS), else the retopo OBJ, else the 3D model (GLB, FBX, OBJ,
         and/or .blend + DDS; its Omni-Texture instead while that is used: projects.omnitexture_used) - always the
@@ -420,7 +422,7 @@ class Exporter:
                     if mesh_formats:
                         self._save_bake(project, prop, baked, stem, mesh_formats, saved)
                     if want_blend:
-                        self._save_blend(project, prop, "projection", baked["glb"], stem, saved, blender)
+                        self._save_blend(project, prop, "projection", baked["glb"], stem, saved, blender, make_lods=make_lods)
                 elif not skipped and (low := self.store.result_file(project, prop, "retopo", "obj")) is not None:
                     if "obj" in mesh_formats or not want_blend:
                         self._write(saved, f"{stem}_retopo.obj",
@@ -430,12 +432,12 @@ class Exporter:
                     if mesh_formats:
                         self._save_model(project, prop, "omnitexture", high, f"{stem}_high", mesh_formats, saved)
                     if want_blend:
-                        self._save_blend(project, prop, "omnitexture", high, f"{stem}_high", saved, blender)
+                        self._save_blend(project, prop, "omnitexture", high, f"{stem}_high", saved, blender, make_lods=make_lods)
                 elif (high := self.store.result_file(project, prop, "mesh", "glb")) is not None:
                     if mesh_formats:
                         self._save_model(project, prop, "mesh", high, f"{stem}_high", mesh_formats, saved)
                     if want_blend:
-                        self._save_blend(project, prop, "mesh", high, f"{stem}_high", saved, blender)
+                        self._save_blend(project, prop, "mesh", high, f"{stem}_high", saved, blender, make_lods=make_lods)
             except ProjectError as e:
                 refused.append(str(e))
                 saved.warnings.append(f"{prop['name']}: {e}")
@@ -450,7 +452,7 @@ class Exporter:
 
     # ---- the parts ----------------------------------------------------------------------------------
     def _save_blend(self, project: str, prop: dict[str, Any], stage: str, glb: Path, name: str,
-                    saved: Saved, blender: Path | None) -> None:
+                    saved: Saved, blender: Path | None, make_lods: bool = False) -> None:
         """Write DDS textures (_diff, _n, _s) + <name>.blend (Sollumz normal_spec.sps) into saved.into."""
         if blender is None:
             blender = fivem.blender_executable()
@@ -461,9 +463,10 @@ class Exporter:
             self._place(cache / file, saved, file)
         target = saved.into / f"{name}.blend"
         saved.into.mkdir(parents=True, exist_ok=True)
-        fivem.build(blender, glb, target, saved.into, result["materials"])
+        built = fivem.build(blender, glb, target, saved.into, result["materials"], make_lods=make_lods)
         saved.files.append(str(target.relative_to(saved.folder)))
         saved.warnings += [str(w) for w in result.get("warnings") or []]
+        saved.warnings += [f"QA: {w}" for w in built.get("qa_warnings") or []]
     def _save_model(self, project: str, prop: dict[str, Any], stage: str, glb: Path, name: str,
                     formats: Iterable[str], saved: Saved) -> None:
         """A GLB as <name>.glb (copied) and/or converted to <name>.fbx / <name>.obj + .mtl + maps. A prop with a

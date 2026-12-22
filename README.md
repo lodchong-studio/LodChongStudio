@@ -34,7 +34,7 @@
 
 ## 🚀 วิธีติดตั้งและใช้งาน (Windows + การ์ดจอ NVIDIA)
 
-1. ไปที่หน้า **[Releases](https://github.com/lodchong-studio/LodChongStudio/releases)** แล้วดาวน์โหลดไฟล์ซิปเวอร์ชันล่าสุด (เช่น **`LodChongStudio-v1.0.2-windows.zip`**)
+1. ไปที่หน้า **[Releases](https://github.com/lodchong-studio/LodChongStudio/releases)** แล้วดาวน์โหลดไฟล์ซิปเวอร์ชันล่าสุด (เช่น **`LodChongStudio-v1.1.0-windows.zip`**)
 2. แตกไฟล์ซิปไปไว้ในไดรฟ์ที่มีพื้นที่ว่างอย่างน้อย **110–120 GB** (แนะนำวางไว้เช่น `G:\LodChongStudio` หรือ `D:\LodChongStudio`)
 3. ดับเบิลคลิก **`run-browser\run-lodchong-studio.bat`**
 4. ในการเปิดครั้งแรก โปรแกรมจะติดตั้งสภาพแวดล้อม Python และดาวน์โหลดโมเดล AI ให้อัตโนมัติ จากนั้นจะเปิดหน้าเว็บใช้งานบนเบราว์เซอร์ให้เลย (ตั้งแต่ครั้งที่ 2 เป็นต้นไปจะเปิดแบบซ่อนหน้าต่าง CMD สีดำอัตโนมัติ และปิดแอปได้จากปุ่ม **`⏻ ปิดแอป`** มุมขวาบน)
@@ -45,7 +45,20 @@
 
 ## 📝 ประวัติการอัปเดตและแก้ไข (Changelog)
 
-### v1.0.2 (ล่าสุด)
+### v1.1.0 (ล่าสุด)
+- **✏️ โหมดแก้ไขโมเดล 3D ในโปรแกรม (`EDIT` Mode):**
+  - เพิ่มปุ่ม **`✏️ EDIT`** ในหน้า `3D` กางแถบเครื่องมือภาษาไทยแนวตั้งด้านซ้ายครบชุด (`หมุนกล้อง`, `ขยับ (Grab)`, `ลบ (Erase)`, `ปิดรู (Patch)`, `เกลี่ย (Smooth)`, `คม (Sharpen)`, `แสง (Light)`, `ลบเศษลอย`, `คืนทรงเดิม`)
+  - รองรับ `Ctrl+Z` / `Ctrl+Y`, คืนทรงเดิม (`Reset shape`) และบันทึกกลับลง `mesh.glb` อัตโนมัติเพื่อส่งต่อไปยัง `Omni-Texture` และ `Retopo`
+- **👀 ดูพรอบอื่นได้อิสระระหว่างที่ AI กำลังสร้าง + ตัวกัน VRAM เต็ม:**
+  - ปลดล็อกให้คลิกหมุนดูพรอบอื่นและสลับแท็บไปมาได้ขณะรอประมวลผล (`3D`, `3D-Refine`, `Omni-Texture`, `Retopo`, `Projection`) พร้อมล็อกให้กดสร้างได้ทีละ 1 งานเพื่อป้องกัน VRAM เต็ม
+- **✨ `Hard-surface smooth` (`Off / Light / Medium / Strong`) ในหน้า Retopo (TriFlow):**
+  - ใช้ MeshLib `meshDenoiseViaNormals` (Edge-Preserving Bilateral Normal Denoising) ช่วยรีดผิวระนาบที่ควรจะเรียบ (หีบ กล่อง ตู้ อาคาร) ให้ตึงเรียบพร้อมรักษาสันมุมคม
+- **📉 `Auto-LOD (LOD1–LOD3)` ในหน้า Export สำหรับ FiveM:**
+  - เพิ่มตัวเลือก **`Auto-LOD (LOD1–3)`** ในหน้า Export เพื่อสร้าง `_LOD1 (50%)`, `_LOD2 (25%)`, `_LOD3 (12.5%)` ที่แชร์ Sollumz `normal_spec.sps` และเท็กซ์เจอร์ DDS ชุดเดียวกันไว้ในไฟล์ `.blend` อัตโนมัติ (ซ่อน LOD1–3 ใน viewport ให้เรียบร้อย)
+- **🔍 Pre-Export QA Badge & Post-Export Mesh QA:**
+  - แสดงแถบตรวจสุขภาพโมเดลก่อน Export (จำนวน verts, สถานะ Watertight/ขอบเปิด, สถานะ Bake/DDS/LOD) และสแกนหา Z-fighting, Normal กลับด้าน, ขอบเปิด, Non-manifold และเศษเมชลอยตอนสร้าง `.blend` (ดัดแปลงบางส่วนจาก [EL4CTEO/blender-skills](https://github.com/EL4CTEO/blender-skills) ภายใต้ MIT License)
+
+### v1.0.2
 - **ลดปัญหาโมเดลเป็นรูตั้งแต่ต้นทาง + อุดรูอัตโนมัติในหน้า Retopo:**
   - ปรับปรุงระบบ **`✨ AI Prompt`** ให้สร้างพรอมต์วัตถุ 3D แบบปิดทึบสมบูรณ์ ไม่มีฐานขาด/ขอบตัด และรองรับการสร้างภาพ 4 มุมมอง (`4 views`)
   - เพิ่มชิปพรอมต์ **`Solid 3D`** ในหน้า `Images` เพื่อช่วยสร้างภาพวัตถุปิดทึบได้ในคลิกเดียว

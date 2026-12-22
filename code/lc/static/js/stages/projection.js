@@ -155,7 +155,7 @@ function buildProp(prop) {
         icon('alert'), STALE) : null);
     // No model is drawn while textures are being baked: drawing takes from what bakes them. The progress stays
     // in its place.
-    const held = !!t.url && !!stageJob('projection');
+    const held = !!t.url && !!jobFor('projection', p.id);
     const key = held ? 'held' : t.url ? `${t.kind}|${t.url}` : `empty|${side}|${!p.mesh?.glb}`;
     if (key === shown) return;
     shown = key;
@@ -333,7 +333,7 @@ function buildProp(prop) {
     why.textContent = reason;
     gate.sync();
     error.sync(p);
-    busy.sync(p, HELD);
+    busy.sync(p);
     heading.set(p, auto && j?.phase === 'running' ? 'Following the prop being baked' : '',
       thumbUrl(p, 'projection') || thumbUrl(p, 'mesh') || (p.images?.chosen ? thumbUrl(p, 'images') || boxFile(p, p.images.chosen, 'images') : null));
   }

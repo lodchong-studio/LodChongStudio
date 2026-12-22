@@ -157,6 +157,7 @@ class RetopoRequest(BaseModel):
     qem_threshold: float = Field(12.0, gt=0.0, le=1000.0)   # the largest error the final simplification allows
     seed: int = 0                                    # < 0 = random
     fill_holes: bool = True                          # close open boundary holes before & after TriFlow (watertight)
+    smooth: str = "off"                              # edge-preserving hard-surface denoise: off | light | medium | strong
     name: str = ""                                   # the file name TriFlow sees (the prop id), for its log
 
 
@@ -525,6 +526,52 @@ def fill_mesh_holes(vertices: Any, faces: Any) -> tuple[Any, Any, int]:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+_SMOOTH_PRESETS: dict[str, tuple[int, int, float, float]] = {
+    # level -> (normalIters, pointIters, gamma, beta)
+    "light": (6, 12, 5.0, 0.01),
+    "medium": (14, 25, 4.5, 0.02),
+    "strong": (25, 40, 3.8, 0.035),
+}
+
+
+def denoise_hard_surface(vertices: Any, faces: Any, level: str, *, polish: bool = False) -> tuple[Any, Any]:
+    """Flatten bumpy planar areas while preserving sharp edges/creases via MeshLib bilateral normal denoising."""
+    import numpy as np
+    import trimesh
+
+    preset = _SMOOTH_PRESETS.get((level or "off").lower())
+    if not preset:
+        return vertices, faces
+    normal_iters, point_iters, gamma, beta = preset
+    if polish:
+        normal_iters = max(4, normal_iters // 3)
+        point_iters = max(8, point_iters // 3)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lc-smooth-"))
+    try:
+        import meshlib.mrmeshpy as mr
+
+        src_obj = tmp_dir / "in.obj"
+        dst_obj = tmp_dir / "out.obj"
+        write_obj(src_obj, vertices, faces)
+        mm = mr.loadMesh(str(src_obj))
+        s = mr.DenoiseViaNormalsSettings()
+        s.normalIters = normal_iters
+        s.pointIters = point_iters
+        s.gamma = gamma
+        s.beta = beta
+        mr.meshDenoiseViaNormals(mm, s)
+        mr.saveMesh(mm, str(dst_obj))
+        loaded = trimesh.load(str(dst_obj), force="mesh", process=False)
+        if not isinstance(loaded, trimesh.Trimesh) or len(loaded.faces) == 0:
+            return vertices, faces
+        return np.asarray(loaded.vertices, dtype=np.float64), np.asarray(loaded.faces, dtype=np.int64)
+    except Exception as exc:
+        print(f"[lc] denoise_hard_surface skipped ({type(exc).__name__}: {exc})", flush=True)
+        return vertices, faces
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def write_obj(path: Path, vertices: Any, faces: Any) -> None:
     """Positions and triangles only, written through a temporary file (any letters in the path)."""
     import numpy as np
@@ -578,6 +625,8 @@ class TriFlow:
         if req.fill_holes and open_edge_count(faces) > 0:
             vertices, faces, filled_in = fill_mesh_holes(vertices, faces)
             holes_filled += filled_in
+        if req.smooth and req.smooth != "off":
+            vertices, faces = denoise_hard_surface(vertices, faces, req.smooth)
         lo, hi = vertices.min(axis=0), vertices.max(axis=0)
         centre, scale = grid_frame(tuple(lo), tuple(hi))
         name = safe_name(req.name or Path(req.mesh_path).parent.parent.name)
@@ -614,6 +663,8 @@ class TriFlow:
         if req.fill_holes and open_edge_count(out_faces) > 0:
             out_vertices, out_faces, filled_out = fill_mesh_holes(out_vertices, out_faces)
             holes_filled += filled_out
+        if req.smooth in ("medium", "strong"):
+            out_vertices, out_faces = denoise_hard_surface(out_vertices, out_faces, req.smooth, polish=True)
         mesh = trimesh.Trimesh(vertices=out_vertices, faces=out_faces, process=False)
         extent = float((hi - lo).max()) or 1.0
         frame_error = float(max(np.abs(mesh.bounds[0] - lo).max(), np.abs(mesh.bounds[1] - hi).max())) / extent

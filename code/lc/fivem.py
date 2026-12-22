@@ -55,12 +55,13 @@ def blender_executable() -> Path:
     return next((exe for exe in installed if _has_sollumz(exe)), installed[0])
 
 
-def build(blender: Path, glb: Path, blend: Path, folder: Path, materials: list[dict[str, str]]) -> dict[str, Any]:
+def build(blender: Path, glb: Path, blend: Path, folder: Path, materials: list[dict[str, str]],
+          make_lods: bool = False) -> dict[str, Any]:
     """Blender in the background: the model `glb` with Sollumz's normal_spec shader and the DDS textures of
     `materials` (their file names in `folder`), saved as `blend` -> the script's answer. Blocking. Raises
     ProjectError with Blender's own words."""
     request = blend.with_name(f".{blend.name}.request.json")
-    request.write_text(json.dumps({"glb": str(glb), "blend": str(blend), "materials": [
+    request.write_text(json.dumps({"glb": str(glb), "blend": str(blend), "make_lods": bool(make_lods), "materials": [
         {"material": entry["material"], **{key: str(folder / entry[key])
                                            for key in ("diffuse", "normal", "specular")}}
         for entry in materials]}), encoding="utf-8")
